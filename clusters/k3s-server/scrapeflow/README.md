@@ -648,8 +648,10 @@ sec() { kubectl -n scrapeflow get secret scrapeflow-backup-credentials -o jsonpa
 export RCLONE_CONFIG_R2_ENDPOINT=$(sec r2-endpoint) \
        RCLONE_CONFIG_R2_ACCESS_KEY_ID=$(sec r2-reader-access-key-id) \
        RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=$(sec r2-reader-secret-access-key)
-mkdir -p restore && chmod 777 restore               # the image runs as uid 999
-docker run --rm -v "$PWD/restore:/work/out" -v "$PWD/scrapeflow-backup.agekey:/key:ro" \
+mkdir -p restore
+# as you (the key is yours, mode 600); fetch's scratch space inside restore/
+docker run --rm --user "$(id -u):$(id -g)" -e TMPDIR=/work/out \
+  -v "$PWD/restore:/work/out" -v "$PWD/scrapeflow-backup.agekey:/key:ro" \
   -e AGE_IDENTITY_FILE=/key -e BACKUP_REMOTE=r2:scrapeflow-backups \
   -e RCLONE_CONFIG_R2_TYPE=s3 -e RCLONE_CONFIG_R2_PROVIDER=Cloudflare -e RCLONE_CONFIG_R2_REGION=auto \
   -e RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true -e RCLONE_CONFIG_R2_ENDPOINT -e RCLONE_CONFIG_R2_ACCESS_KEY_ID \
