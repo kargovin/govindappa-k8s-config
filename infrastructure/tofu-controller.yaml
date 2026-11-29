@@ -32,7 +32,8 @@ spec:
         cpu: 500m
         memory: 256Mi
     runner:
-      allowedNamespaces:
-        - flux-system
-        - scrapeflow
-      namespacedRoleBindings: true
+      serviceAccount:
+        allowedNamespaces:
+          - flux-system
+          - scrapeflow
+        namespacedRoleBindings: true
