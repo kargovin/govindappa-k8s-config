@@ -32,7 +32,7 @@ spec:
             fsGroup: 999
           containers:
             - name: backup
-              image: k4rth/scrapeflow-backup:main-0-0000000000000000000000000000000000000000 # {"$imagepolicy": "flux-system:scrapeflow-backup-policy"}
+              image: k4rth/scrapeflow-backup:main-1795937879-0a55f01589f415482076d95bf04f5252081e3286 # {"$imagepolicy": "flux-system:scrapeflow-backup-policy"}
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
