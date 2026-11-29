@@ -1,0 +1,36 @@
+# The Postgres backups' R2 bucket, its 30-day lifecycle rule and two bucket-scoped tokens
+# (terraform/scrapeflow-backups). Outputs land in `scrapeflow-backup-credentials`, which the backup
+# CronJob reads. Inputs: the bootstrap Secret `scrapeflow-backup-tofu` (README → Postgres backups).
+# State: Secret `tfstate-default-scrapeflow-backups` in this namespace.
+apiVersion: infra.contrib.fluxcd.io/v1alpha2
+kind: Terraform
+metadata:
+  name: scrapeflow-backups
+  namespace: scrapeflow
+spec:
+  interval: 1h
+  approvePlan: auto
+  destroyResourcesOnDeletion: false
+  path: ./terraform/scrapeflow-backups
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  varsFrom:
+    - kind: Secret
+      name: scrapeflow-backup-tofu
+  vars:
+    - name: age_recipient
+      value: age10rzft6k26mtmyta5ek6ujuwphmecgyy5ta6x0fpg07tu6dzyfqpqqwdjs6
+    # The node's address (kimsufi-server) — the only place the writer token works from.
+    - name: writer_ips
+      value: ["139.99.121.44"]
+  writeOutputsToSecret:
+    name: scrapeflow-backup-credentials
+    outputs:
+      - age_recipient:age-recipient
+      - r2_endpoint:r2-endpoint
+      - r2_access_key_id:r2-access-key-id
+      - r2_secret_access_key:r2-secret-access-key
+      - r2_reader_access_key_id:r2-reader-access-key-id
+      - r2_reader_secret_access_key:r2-reader-secret-access-key

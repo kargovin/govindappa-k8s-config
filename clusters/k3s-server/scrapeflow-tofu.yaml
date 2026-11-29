@@ -1,0 +1,17 @@
+# Its own Flux Kustomization so the `Terraform` objects wait for tofu-controller's CRD (installed by
+# `infrastructure`); in flux-system's apply, an unknown kind would fail every manifest in the cluster.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: scrapeflow-tofu
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  path: ./clusters/k3s-server/scrapeflow-tofu
+  prune: true
+  dependsOn:
+    - name: infrastructure
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

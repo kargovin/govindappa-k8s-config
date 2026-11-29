@@ -15,4 +15,6 @@ resources:
 
   - traefik-config.yaml
 
+  - scrapeflow-tofu.yaml
+
   - scrapeflow/

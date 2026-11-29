@@ -6,3 +6,4 @@ resources:
   - cluster-issuer.yaml # Configures Let's Encrypt
   - external-dns.yaml   # Installs the Cloudflare Updater
   - coredns/
+  - tofu-controller.yaml # Flux applies terraform/ modules (scrapeflow backups bucket)

@@ -575,32 +575,58 @@ then the app DB (`pg_dump --format=custom`), encrypts each to an **age public ke
 
 #### One-time setup
 
-1. **age key** — on your own machine, never in the cluster. Keep the private key file in a password
-   manager plus one more place; without it no backup can be read.
-   ```bash
-   docker run --rm k4rth/scrapeflow-backup:<tag> age-keygen > scrapeflow-backup.agekey
-   grep 'public key' scrapeflow-backup.agekey        # age1… — the recipient
-   ```
-2. **R2 bucket + lifecycle** (`cf auth login` first):
-   ```bash
-   cf r2 buckets create-by-name scrapeflow-backups
-   cf r2 buckets lifecycle update scrapeflow-backups --rules '[{"id":"expire-30d","enabled":true,"conditions":{"prefix":""},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":2592000}},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":86400}}}]'
-   cf r2 buckets lifecycle get scrapeflow-backups
-   ```
-3. **R2 API token** — dashboard → R2 → *Manage API tokens* → *Create API token*: **Object Read & Write**,
-   **only** `scrapeflow-backups`. Keep the Access Key ID, the Secret Access Key and the S3 endpoint
-   (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`).
-4. **Secret:**
-   ```bash
-   kubectl create secret generic scrapeflow-backup-credentials \
-     --namespace scrapeflow \
-     --from-literal=age-recipient='age1…' \
-     --from-literal=r2-endpoint='https://<ACCOUNT_ID>.r2.cloudflarestorage.com' \
-     --from-literal=r2-access-key-id='…' \
-     --from-literal=r2-secret-access-key='…'
-   ```
-5. **Order:** ScrapeFlow `main` first (CI builds `scrapeflow-backup`), then set the manifest's image tag
-   to that build's tag by hand, then push this repo.
+The bucket, its lifecycle rule and the job's credentials are **OpenTofu, applied by Flux**:
+`terraform/scrapeflow-backups/` (repo root) is applied by tofu-controller (`infrastructure/tofu-controller.yaml`)
+through the `Terraform` object `clusters/k3s-server/scrapeflow-tofu/scrapeflow-backups.yaml`, in its own Flux
+Kustomization `scrapeflow-tofu` (it waits for `infrastructure`, which installs the CRD). It creates:
+
+- bucket `scrapeflow-backups` (location hint `apac`) + a lifecycle rule: objects deleted at 30 days,
+  unfinished multipart uploads at 1 day;
+- token `scrapeflow-backup-writer` — Workers R2 Storage Bucket Item Write on that bucket only, **usable only
+  from the node's IP** (`writer_ips`);
+- token `scrapeflow-backup-reader` — Bucket Item Read on that bucket, from anywhere (for fetching a backup on
+  your machine; the dumps are age-encrypted, so it reads nothing on its own);
+- Secret `scrapeflow-backup-credentials` (tofu-controller's `writeOutputsToSecret`): `age-recipient`,
+  `r2-endpoint`, `r2-access-key-id`, `r2-secret-access-key`, `r2-reader-access-key-id`,
+  `r2-reader-secret-access-key`. R2's S3 keys for a token are its id and the SHA-256 of its value.
+
+The age public key is in the `Terraform` object (`age_recipient`); the private key stays on your machine — keep
+the file in a password manager plus one more place, without it no backup can be read:
+`docker run --rm k4rth/scrapeflow-backup:<tag> age-keygen > scrapeflow-backup.agekey`.
+
+**The one manual step — the bootstrap token** tofu-controller uses. Dashboard → *Manage account* → *Account API
+Tokens* → *Create Token* → *Custom token*: permissions **Account · Workers R2 Storage · Edit** and **Account ·
+Account API Tokens · Edit**, this account only, *Client IP Address Filtering* = `139.99.121.44` (the node). Then:
+
+```bash
+kubectl create secret generic scrapeflow-backup-tofu \
+  --namespace scrapeflow \
+  --from-literal=cloudflare_api_token='…' \
+  --from-literal=cloudflare_account_id='<ACCOUNT_ID>'
+```
+
+After the push, watch it apply (the first run downloads OpenTofu's provider, ~1 min):
+
+```bash
+flux get helmreleases -n flux-system tofu-controller        # Ready
+flux get kustomizations scrapeflow-tofu                     # Ready
+kubectl -n scrapeflow get terraform scrapeflow-backups      # READY True, "Outputs written"
+kubectl -n scrapeflow get secret scrapeflow-backup-credentials -o jsonpath='{.data}' | jq 'keys'
+cf r2 buckets lifecycle get scrapeflow-backups              # optional, from your machine
+```
+
+> ⚠️ **State is the Secret `tfstate-default-scrapeflow-backups` (this namespace), on the node it describes.**
+> After a node loss the next apply finds no state: the bucket already exists and creating it fails. Recover by
+> importing it once (`tofu import cloudflare_r2_bucket.backups '<ACCOUNT_ID>/scrapeflow-backups/default'` against
+> that Secret — tofu-controller docs, *Backup and restore a Terraform state*); the lifecycle rule and the tokens
+> are created afresh (delete the old two tokens in the dashboard). Then the reader token works for fetching.
+>
+> ⚠️ **Deleting the `Terraform` object leaves everything in Cloudflare** (`destroyResourcesOnDeletion: false`).
+> Removing a resource from `terraform/scrapeflow-backups/` destroys it on the next apply; R2 refuses to delete a
+> non-empty bucket.
+
+**Order:** ScrapeFlow `main` first (CI builds `scrapeflow-backup`), then set the CronJob's image tag to that
+build's tag by hand, then create the bootstrap Secret, then push this repo.
 
 First run by hand:
 
@@ -615,10 +641,13 @@ A failed night shows as a failed job in `kubectl -n scrapeflow get jobs | grep p
 
 #### Fetching a backup (on your machine)
 
-With `RCLONE_CONFIG_R2_ENDPOINT`, `RCLONE_CONFIG_R2_ACCESS_KEY_ID` and `RCLONE_CONFIG_R2_SECRET_ACCESS_KEY`
-**exported** (a bare `-e VAR` copies only exported variables):
+With the reader token (works from anywhere):
 
 ```bash
+sec() { kubectl -n scrapeflow get secret scrapeflow-backup-credentials -o jsonpath="{.data.$1}" | base64 -d; }
+export RCLONE_CONFIG_R2_ENDPOINT=$(sec r2-endpoint) \
+       RCLONE_CONFIG_R2_ACCESS_KEY_ID=$(sec r2-reader-access-key-id) \
+       RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=$(sec r2-reader-secret-access-key)
 mkdir -p restore && chmod 777 restore               # the image runs as uid 999
 docker run --rm -v "$PWD/restore:/work/out" -v "$PWD/scrapeflow-backup.agekey:/key:ro" \
   -e AGE_IDENTITY_FILE=/key -e BACKUP_REMOTE=r2:scrapeflow-backups \
