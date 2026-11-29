@@ -21,6 +21,8 @@ resources:
   - app/workflow-worker-networkpolicy.yaml
   - app/egress-networkpolicy.yaml
   - app/cleanup-cronjob.yaml
+  - app/postgres-backup-cronjob.yaml
+  - app/postgres-backup-networkpolicy.yaml
   - image-automation/image-repositories.yaml
   - image-automation/image-policies.yaml
   - image-automation/image-update-automation.yaml

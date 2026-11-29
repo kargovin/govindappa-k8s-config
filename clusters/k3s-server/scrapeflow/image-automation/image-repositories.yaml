@@ -42,3 +42,12 @@ metadata:
 spec:
   image: k4rth/scrapeflow-delivery-worker
   interval: 1m
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: scrapeflow-backup-repo
+  namespace: flux-system
+spec:
+  image: k4rth/scrapeflow-backup
+  interval: 1m

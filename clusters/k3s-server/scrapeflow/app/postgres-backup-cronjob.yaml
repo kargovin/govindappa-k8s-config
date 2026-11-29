@@ -1,0 +1,115 @@
+# Nightly backup of both Postgres instances to Cloudflare R2 (ScrapeFlow backup/): pg_dump of
+# temporal, temporal_visibility, then the app DB, each encrypted to an age public key, uploaded to
+# scrapeflow-backups/<stamp>/ with SHA256SUMS last. The private key is never in the cluster.
+# Retention is the bucket's lifecycle rule (README → Postgres backups), not this job.
+# ⚠️ Temporal before app: every workflow starts after its app row commits, so the pair restores
+# with no workflow whose row is missing. Restore the two from the same stamp, never one alone.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: scrapeflow-postgres-backup
+  namespace: scrapeflow
+spec:
+  schedule: "30 2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app: scrapeflow-postgres-backup
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+          containers:
+            - name: backup
+              image: k4rth/scrapeflow-backup:main-0-0000000000000000000000000000000000000000 # {"$imagepolicy": "flux-system:scrapeflow-backup-policy"}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              env:
+                - name: APP_PGHOST
+                  value: scrapeflow-postgresql
+                - name: APP_PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: scrapeflow-db-credentials
+                      key: postgres-user
+                - name: APP_PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: scrapeflow-db-credentials
+                      key: postgres-password
+                - name: APP_PGDATABASE
+                  valueFrom:
+                    secretKeyRef:
+                      name: scrapeflow-db-credentials
+                      key: postgres-db
+                - name: TEMPORAL_PGHOST
+                  value: scrapeflow-temporal-postgresql
+                - name: TEMPORAL_PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: scrapeflow-temporal-db-credentials
+                      key: postgres-user
+                - name: TEMPORAL_PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: scrapeflow-temporal-db-credentials
+                      key: postgres-password
+                - name: AGE_RECIPIENT
+                  valueFrom:
+                    secretKeyRef:
+                      name: scrapeflow-backup-credentials
+                      key: age-recipient
+                - name: BACKUP_REMOTE
+                  value: "r2:scrapeflow-backups"
+                - name: RCLONE_CONFIG_R2_TYPE
+                  value: s3
+                - name: RCLONE_CONFIG_R2_PROVIDER
+                  value: Cloudflare
+                - name: RCLONE_CONFIG_R2_REGION
+                  value: auto
+                # The token is scoped to one bucket and cannot create one.
+                - name: RCLONE_CONFIG_R2_NO_CHECK_BUCKET
+                  value: "true"
+                - name: RCLONE_CONFIG_R2_ENDPOINT
+                  valueFrom:
+                    secretKeyRef:
+                      name: scrapeflow-backup-credentials
+                      key: r2-endpoint
+                - name: RCLONE_CONFIG_R2_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: scrapeflow-backup-credentials
+                      key: r2-access-key-id
+                - name: RCLONE_CONFIG_R2_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: scrapeflow-backup-credentials
+                      key: r2-secret-access-key
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+          volumes:
+            - name: work
+              emptyDir:
+                sizeLimit: 4Gi

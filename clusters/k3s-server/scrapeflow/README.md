@@ -556,6 +556,125 @@ kubectl -n scrapeflow delete job cleanup-manual
 
 > Expected: the `deleted` totals add up to the query's `runs`; the query then returns 0.
 
+### Postgres backups
+
+`app/postgres-backup-cronjob.yaml` — `scrapeflow-postgres-backup`, 02:30 UTC (before the 03:00 cleanup),
+image `k4rth/scrapeflow-backup` (ScrapeFlow `backup/`). It dumps `temporal`, `temporal_visibility`,
+then the app DB (`pg_dump --format=custom`), encrypts each to an **age public key**, and uploads
+`scrapeflow-backups/<YYYYMMDDTHHMMSSZ>/` to Cloudflare R2: `temporal.dump.age`,
+`temporal_visibility.dump.age`, `app.dump.age`, `info.txt`, then `SHA256SUMS` — **a stamp without
+`SHA256SUMS` is incomplete**. Retention is the bucket's lifecycle rule (30 days). Egress is fenced by
+`app/postgres-backup-networkpolicy.yaml` (DNS, both Postgres pods, public IPv4 on 443).
+
+> ⚠️ **The two Postgres restore as a pair, from one stamp.** Temporal is dumped first: every workflow
+> starts after its app row commits, so no workflow in the Temporal dump lacks its row. A Temporal DB
+> restored older or newer than the app DB on its own resurrects finished work or loses running work.
+>
+> ⚠️ **MinIO is not backed up.** Objects written after the stamp stay in the bucket without ledger rows;
+> after a node loss the ledger holds rows for objects that are gone.
+
+#### One-time setup
+
+1. **age key** — on your own machine, never in the cluster. Keep the private key file in a password
+   manager plus one more place; without it no backup can be read.
+   ```bash
+   docker run --rm k4rth/scrapeflow-backup:<tag> age-keygen > scrapeflow-backup.agekey
+   grep 'public key' scrapeflow-backup.agekey        # age1… — the recipient
+   ```
+2. **R2 bucket + lifecycle** (`cf auth login` first):
+   ```bash
+   cf r2 buckets create-by-name scrapeflow-backups
+   cf r2 buckets lifecycle update scrapeflow-backups --rules '[{"id":"expire-30d","enabled":true,"conditions":{"prefix":""},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":2592000}},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":86400}}}]'
+   cf r2 buckets lifecycle get scrapeflow-backups
+   ```
+3. **R2 API token** — dashboard → R2 → *Manage API tokens* → *Create API token*: **Object Read & Write**,
+   **only** `scrapeflow-backups`. Keep the Access Key ID, the Secret Access Key and the S3 endpoint
+   (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`).
+4. **Secret:**
+   ```bash
+   kubectl create secret generic scrapeflow-backup-credentials \
+     --namespace scrapeflow \
+     --from-literal=age-recipient='age1…' \
+     --from-literal=r2-endpoint='https://<ACCOUNT_ID>.r2.cloudflarestorage.com' \
+     --from-literal=r2-access-key-id='…' \
+     --from-literal=r2-secret-access-key='…'
+   ```
+5. **Order:** ScrapeFlow `main` first (CI builds `scrapeflow-backup`), then set the manifest's image tag
+   to that build's tag by hand, then push this repo.
+
+First run by hand:
+
+```bash
+kubectl -n scrapeflow create job --from=cronjob/scrapeflow-postgres-backup backup-manual
+kubectl -n scrapeflow wait --for=condition=complete job/backup-manual --timeout=10m
+kubectl -n scrapeflow logs job/backup-manual     # three "dumped" lines, "0 differences found", "uploaded r2:…"
+kubectl -n scrapeflow delete job backup-manual
+```
+
+A failed night shows as a failed job in `kubectl -n scrapeflow get jobs | grep postgres-backup`. Nothing alerts.
+
+#### Fetching a backup (on your machine)
+
+With `RCLONE_CONFIG_R2_ENDPOINT`, `RCLONE_CONFIG_R2_ACCESS_KEY_ID` and `RCLONE_CONFIG_R2_SECRET_ACCESS_KEY`
+**exported** (a bare `-e VAR` copies only exported variables):
+
+```bash
+mkdir -p restore && chmod 777 restore               # the image runs as uid 999
+docker run --rm -v "$PWD/restore:/work/out" -v "$PWD/scrapeflow-backup.agekey:/key:ro" \
+  -e AGE_IDENTITY_FILE=/key -e BACKUP_REMOTE=r2:scrapeflow-backups \
+  -e RCLONE_CONFIG_R2_TYPE=s3 -e RCLONE_CONFIG_R2_PROVIDER=Cloudflare -e RCLONE_CONFIG_R2_REGION=auto \
+  -e RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true -e RCLONE_CONFIG_R2_ENDPOINT -e RCLONE_CONFIG_R2_ACCESS_KEY_ID \
+  -e RCLONE_CONFIG_R2_SECRET_ACCESS_KEY \
+  k4rth/scrapeflow-backup:<tag> fetch.sh latest /work/out     # or a stamp instead of latest
+```
+
+`fetch.sh` refuses a stamp without `SHA256SUMS` or with a file that does not match it, and writes
+`app.dump`, `temporal.dump`, `temporal_visibility.dump`, `info.txt` (stamp, start/finish, versions).
+
+#### Restore drill (non-destructive — once after setup, and after any Postgres major bump)
+
+```bash
+docker run -d --name rs-app -e POSTGRES_USER=scrapeflow -e POSTGRES_PASSWORD=x -e POSTGRES_DB=scrapeflow -v "$PWD/restore:/r:ro" postgres:16
+docker run -d --name rs-tmp -e POSTGRES_USER=temporal -e POSTGRES_PASSWORD=x -e POSTGRES_DB=temporal -v "$PWD/restore:/r:ro" postgres:16
+sleep 8
+docker exec rs-tmp psql -U temporal -qc 'create database temporal_visibility owner temporal'
+docker exec rs-app pg_restore -U scrapeflow -d scrapeflow --exit-on-error --single-transaction /r/app.dump
+docker exec rs-tmp pg_restore -U temporal -d temporal --exit-on-error --single-transaction /r/temporal.dump
+docker exec rs-tmp pg_restore -U temporal -d temporal_visibility --exit-on-error --single-transaction /r/temporal_visibility.dump
+docker exec rs-app psql -U scrapeflow -XAtc 'select version_num from alembic_version' -c 'select count(*) from users' -c 'select count(*) from job_runs'
+docker rm -f rs-app rs-tmp
+```
+
+> Expected: all three restores exit 0, `alembic_version` is the deployed head, the counts are near prod's.
+
+#### Restoring production (destructive — replaces both databases)
+
+1. Fetch the stamp (above). Pick one, and use its three dumps together.
+2. Stop every writer. Flux would scale them straight back, so suspend it first:
+   ```bash
+   flux suspend kustomization flux-system
+   kubectl -n scrapeflow patch cronjob scrapeflow-cleanup -p '{"spec":{"suspend":true}}'
+   kubectl -n scrapeflow patch cronjob scrapeflow-postgres-backup -p '{"spec":{"suspend":true}}'
+   kubectl -n scrapeflow scale deploy scrapeflow-api scrapeflow-workflow-worker scrapeflow-http-worker-temporal \
+     scrapeflow-playwright-worker-temporal scrapeflow-llm-worker-temporal scrapeflow-delivery-worker \
+     scrapeflow-temporal scrapeflow-temporal-ui --replicas=0
+   kubectl -n scrapeflow get pods                     # only the two Postgres, Redis, MinIO and egress left
+   ```
+3. Replace both databases:
+   ```bash
+   kubectl -n scrapeflow cp restore/app.dump scrapeflow-postgresql-0:/tmp/app.dump
+   kubectl -n scrapeflow exec scrapeflow-postgresql-0 -- sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB" && pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error --single-transaction /tmp/app.dump && rm /tmp/app.dump'
+   kubectl -n scrapeflow cp restore/temporal.dump scrapeflow-temporal-postgresql-0:/tmp/temporal.dump
+   kubectl -n scrapeflow cp restore/temporal_visibility.dump scrapeflow-temporal-postgresql-0:/tmp/temporal_visibility.dump
+   kubectl -n scrapeflow exec scrapeflow-temporal-postgresql-0 -- sh -c 'for db in temporal temporal_visibility; do dropdb -U temporal --force --if-exists $db && createdb -U temporal -O temporal $db && pg_restore -U temporal -d $db --exit-on-error --single-transaction /tmp/$db.dump && rm /tmp/$db.dump || exit 1; done'
+   ```
+4. Start again: `flux resume kustomization flux-system` (every Deployment pins `replicas`, so Flux scales them
+   back), then un-suspend both CronJobs (`"suspend":false`) — Flux does not own `suspend`, so it stays as
+   you left it.
+5. After: runs in flight at the stamp resume on Temporal (an activity may run again). Run the storage
+   ledger reconcile (`/app/.venv/bin/python -m scripts.reconcile_storage_ledger` in the api pod) dry-run,
+   then `--apply`, so objects written after the stamp are recorded or removed.
+
 ---
 
 ## 3. GitHub Actions secrets (ScrapeFlow repo)

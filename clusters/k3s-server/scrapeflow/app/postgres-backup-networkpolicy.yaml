@@ -1,0 +1,54 @@
+# The backup job reads both Postgres instances and writes to R2: DNS, the two Postgres pods, and
+# public IPv4 on 443 — nothing private, not the node. No ingress: nothing listens on this pod.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: scrapeflow-postgres-backup
+  namespace: scrapeflow
+spec:
+  podSelector:
+    matchLabels:
+      app: scrapeflow-postgres-backup
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: scrapeflow-postgresql
+        - podSelector:
+            matchLabels:
+              app: scrapeflow-temporal-postgresql
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.42.0.0/16
+              - 10.43.0.0/16
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+              # The node's own address (kimsufi-server).
+              - 139.99.121.44/32
+      ports:
+        - protocol: TCP
+          port: 443
