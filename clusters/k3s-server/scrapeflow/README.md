@@ -725,8 +725,11 @@ The module writes three Secrets in `scrapeflow` itself (the runner's role allows
 `scrapeflow-backup-healthcheck` (`ping-url`), `flux-alert-fail` and `flux-alert-ok` (`address`, what a Flux
 `Provider` reads).
 
-**Bootstrap (manual, once):** sign up at healthchecks.io with the address that should get the emails; *Project
-Settings* → *API Access* → **Create API key** (the read-write one, not read-only). Then:
+**Bootstrap (manual, once):** sign up at healthchecks.io. In the project the checks live in (its own, e.g.
+`scrapeflow` — an API key reaches one project only): **Integrations → Email → add the address** (the API cannot
+create integrations, and only the signup's first project gets one automatically; without it the apply fails with
+*"The Healthchecks project has no Email integration"*). Then *Project Settings* → *API Access* → **Create API key**
+(read-write — read-only cannot create checks). Then:
 
 ```bash
 kubectl create secret generic scrapeflow-alerts-tofu \

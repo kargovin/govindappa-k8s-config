@@ -1,6 +1,14 @@
-# The account's email integration (Healthchecks creates it at signup).
+# The project's email integration. The API cannot create one: add it once in the project's
+# Integrations page (README → Alerts).
 data "healthchecksio_channel" "email" {
   kind = "email"
+
+  lifecycle {
+    postcondition {
+      condition     = self.id != null
+      error_message = "The Healthchecks project has no Email integration: add one under the project's Integrations (README → Alerts)."
+    }
+  }
 }
 
 # Dead man's switch for the nightly backup: /start, then /<exit code>. Down when a night fails or

@@ -37,3 +37,12 @@ run "wiring" {
     error_message = "secrets must be in scrapeflow (the runner's namespace)"
   }
 }
+
+run "no_email_integration" {
+  command = plan
+  override_data {
+    target = data.healthchecksio_channel.email
+    values = { id = null }
+  }
+  expect_failures = [data.healthchecksio_channel.email]
+}
