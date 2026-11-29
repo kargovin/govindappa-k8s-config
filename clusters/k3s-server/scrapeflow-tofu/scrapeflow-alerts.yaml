@@ -1,0 +1,21 @@
+# Healthchecks checks that email the owner (terraform/scrapeflow-alerts): the backup's dead man's
+# switch and the Flux failure check, plus the Secrets that point at them (written by the module
+# through the runner's service account). Input: the bootstrap Secret `scrapeflow-alerts-tofu`.
+# State: Secret `tfstate-default-scrapeflow-alerts` in this namespace.
+apiVersion: infra.contrib.fluxcd.io/v1alpha2
+kind: Terraform
+metadata:
+  name: scrapeflow-alerts
+  namespace: scrapeflow
+spec:
+  interval: 1h
+  approvePlan: auto
+  destroyResourcesOnDeletion: false
+  path: ./terraform/scrapeflow-alerts
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  varsFrom:
+    - kind: Secret
+      name: scrapeflow-alerts-tofu

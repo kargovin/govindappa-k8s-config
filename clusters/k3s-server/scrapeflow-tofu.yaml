@@ -10,6 +10,9 @@ spec:
   retryInterval: 1m
   path: ./clusters/k3s-server/scrapeflow-tofu
   prune: true
+  # Ready follows the Terraform objects' Ready, so a failed apply becomes an error event for the alerts.
+  wait: true
+  timeout: 5m
   dependsOn:
     - name: infrastructure
   sourceRef:

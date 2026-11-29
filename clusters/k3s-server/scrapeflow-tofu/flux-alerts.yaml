@@ -1,0 +1,95 @@
+# Flux events → the `scrapeflow-flux` Healthchecks check, which emails on down and on up.
+# Errors ping /fail; success messages ping the plain URL, which re-arms it. A `Terraform` object is
+# not an event-source kind: its failures surface through the scrapeflow-tofu Kustomization (wait).
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Provider
+metadata:
+  name: healthchecks-fail
+  namespace: scrapeflow
+spec:
+  type: generic
+  secretRef:
+    name: flux-alert-fail
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Provider
+metadata:
+  name: healthchecks-ok
+  namespace: scrapeflow
+spec:
+  type: generic
+  secretRef:
+    name: flux-alert-ok
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Alert
+metadata:
+  name: flux-errors
+  namespace: scrapeflow
+spec:
+  providerRef:
+    name: healthchecks-fail
+  eventSeverity: error
+  eventSources:
+    - kind: Kustomization
+      name: "*"
+      namespace: flux-system
+    - kind: HelmRelease
+      name: "*"
+      namespace: flux-system
+    - kind: HelmRelease
+      name: "*"
+      namespace: scrapeflow
+    - kind: GitRepository
+      name: "*"
+      namespace: flux-system
+    - kind: HelmRepository
+      name: "*"
+      namespace: flux-system
+    - kind: ImageRepository
+      name: "*"
+      namespace: flux-system
+    - kind: ImagePolicy
+      name: "*"
+      namespace: flux-system
+    - kind: ImageUpdateAutomation
+      name: "*"
+      namespace: flux-system
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Alert
+metadata:
+  name: flux-recovered
+  namespace: scrapeflow
+spec:
+  providerRef:
+    name: healthchecks-ok
+  eventSeverity: info
+  inclusionList:
+    - "^Reconciliation finished"
+    - "^Helm (install|upgrade) succeeded"
+  eventSources:
+    - kind: Kustomization
+      name: "*"
+      namespace: flux-system
+    - kind: HelmRelease
+      name: "*"
+      namespace: flux-system
+    - kind: HelmRelease
+      name: "*"
+      namespace: scrapeflow
+    - kind: GitRepository
+      name: "*"
+      namespace: flux-system
+    - kind: HelmRepository
+      name: "*"
+      namespace: flux-system
+    - kind: ImageRepository
+      name: "*"
+      namespace: flux-system
+    - kind: ImagePolicy
+      name: "*"
+      namespace: flux-system
+    - kind: ImageUpdateAutomation
+      name: "*"
+      namespace: flux-system

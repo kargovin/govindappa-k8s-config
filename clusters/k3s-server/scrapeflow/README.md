@@ -706,6 +706,50 @@ docker rm -f rs-app rs-tmp
    ledger reconcile (`/app/.venv/bin/python -m scripts.reconcile_storage_ledger` in the api pod) dry-run,
    then `--apply`, so objects written after the stamp are recorded or removed.
 
+### Alerts (email, via Healthchecks.io)
+
+`terraform/scrapeflow-alerts/`, applied by tofu-controller through `clusters/k3s-server/scrapeflow-tofu/scrapeflow-alerts.yaml`.
+Two checks on healthchecks.io, both emailing the account's address (its default email integration):
+
+- **`scrapeflow-postgres-backup`** — the backup's dead man's switch. The job pings `/start`, then `/<exit code>`
+  with the last 10 KB of its log (`HEALTHCHECK_URL`, from the Secret `scrapeflow-backup-healthcheck`). Schedule
+  `30 2 * * *` UTC, grace 2 h: **down** when a night fails (the email shows the log) **or no success arrives by
+  04:30 UTC** — the CronJob never ran, the node is down, R2 refused. Up again on the next success.
+- **`scrapeflow-flux`** — `clusters/k3s-server/scrapeflow-tofu/flux-alerts.yaml`: Flux error events (Kustomizations,
+  HelmReleases, sources, image automation in `flux-system`; HelmReleases in `scrapeflow`) POST to `/fail`;
+  "Reconciliation finished" / "Helm … succeeded" POST to the plain URL. Down on the first failure, up on the next
+  success. A failed `Terraform` apply shows as the `scrapeflow-tofu` Kustomization failing (`wait: true`).
+  ⚠️ While one thing stays broken, an unrelated success flips it up and the next retry down again — two emails.
+
+The module writes three Secrets in `scrapeflow` itself (the runner's role allows Secrets in its own namespace):
+`scrapeflow-backup-healthcheck` (`ping-url`), `flux-alert-fail` and `flux-alert-ok` (`address`, what a Flux
+`Provider` reads).
+
+**Bootstrap (manual, once):** sign up at healthchecks.io with the address that should get the emails; *Project
+Settings* → *API Access* → **Create API key** (the read-write one, not read-only). Then:
+
+```bash
+kubectl create secret generic scrapeflow-alerts-tofu \
+  --namespace scrapeflow \
+  --from-literal=healthchecksio_api_key='…'
+```
+
+Check after the push:
+
+```bash
+kubectl -n scrapeflow get terraform scrapeflow-alerts                 # READY True
+kubectl -n scrapeflow get secret scrapeflow-backup-healthcheck flux-alert-fail flux-alert-ok
+kubectl -n scrapeflow get providers,alerts                            # READY True
+```
+
+Test the email path once (the URL is the Flux check's): ping `/fail`, wait for the "down" email, then the plain
+URL for the "up" one:
+
+```bash
+URL=$(kubectl -n scrapeflow get secret flux-alert-ok -o jsonpath='{.data.address}' | base64 -d)
+curl -fsS -X POST -d 'test from the runbook' "$URL/fail"; sleep 90; curl -fsS -X POST "$URL"
+```
+
 ---
 
 ## 3. GitHub Actions secrets (ScrapeFlow repo)
