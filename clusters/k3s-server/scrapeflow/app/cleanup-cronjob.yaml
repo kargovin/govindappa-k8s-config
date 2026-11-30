@@ -22,7 +22,7 @@ spec:
               command: ['sh', '-c', 'until nc -z scrapeflow-minio 9000; do echo waiting for minio; sleep 2; done']
           containers:
             - name: cleanup
-              image: k4rth/scrapeflow-api:main-1796031504-c134d7960343e2ca061cf12369a9439bd9e078fd # {"$imagepolicy": "flux-system:scrapeflow-api-policy"}
+              image: k4rth/scrapeflow-api:main-1796044393-80ad2c8a94c6719f7dc11c603645d3106681dd81 # {"$imagepolicy": "flux-system:scrapeflow-api-policy"}
               # The image's venv python, run as a module from /app (BUG-019): bare `python` has none
               # of the app's packages, and a path puts scripts/ (not /app) on sys.path.
               command: ["/app/.venv/bin/python", "-m", "scripts.cleanup_old_runs"]
