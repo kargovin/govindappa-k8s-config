@@ -28,7 +28,7 @@ spec:
           command: ['sh', '-c', 'until nc -z scrapeflow-minio 9000; do echo waiting for minio; sleep 2; done']
       containers:
         - name: llm-worker
-          image: k4rth/scrapeflow-llm-worker:main-1796044362-80ad2c8a94c6719f7dc11c603645d3106681dd81 # {"$imagepolicy": "flux-system:scrapeflow-llm-worker-policy"}
+          image: k4rth/scrapeflow-llm-worker:main-1796058409-3ae4a1ef0482589fced1592a24e0756654efe20b # {"$imagepolicy": "flux-system:scrapeflow-llm-worker-policy"}
           resources:
             requests:
               cpu: 50m
