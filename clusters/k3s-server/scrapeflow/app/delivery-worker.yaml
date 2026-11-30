@@ -32,7 +32,7 @@ spec:
       containers:
         - name: delivery-worker
           # The image's CMD is the venv's python as PID 1 (`python -m worker.main`).
-          image: k4rth/scrapeflow-delivery-worker:main-1795837499-38efb59e0f0d8f36c0a859da02ca231153b007c1 # {"$imagepolicy": "flux-system:scrapeflow-delivery-worker-policy"}
+          image: k4rth/scrapeflow-delivery-worker:main-1796031473-c134d7960343e2ca061cf12369a9439bd9e078fd # {"$imagepolicy": "flux-system:scrapeflow-delivery-worker-policy"}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
