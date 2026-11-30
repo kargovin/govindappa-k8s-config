@@ -12,7 +12,9 @@ spec:
   prune: true
   # Ready follows the Terraform objects' Ready, so a failed apply becomes an error event for the alerts.
   wait: true
-  timeout: 5m
+  # Covers an hourly drift run in progress: `tofu init` downloads the providers every run (5–7 s; once
+  # 5 min 7 s, which tripped a 5m timeout on 2026-11-30).
+  timeout: 15m
   dependsOn:
     - name: infrastructure
   sourceRef:
