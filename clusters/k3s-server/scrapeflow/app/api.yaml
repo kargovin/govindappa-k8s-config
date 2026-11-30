@@ -164,6 +164,14 @@ spec:
                 name: scrapeflow-api
                 port:
                   number: 80
+          # The hosted MCP server (app/mcp.yaml).
+          - path: /mcp
+            pathType: Prefix
+            backend:
+              service:
+                name: scrapeflow-mcp
+                port:
+                  number: 80
   tls:
     - hosts:
         - scrapeflow.govindappa.com

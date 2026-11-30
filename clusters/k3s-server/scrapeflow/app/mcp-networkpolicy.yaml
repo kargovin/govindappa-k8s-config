@@ -1,0 +1,45 @@
+# The hosted MCP server (app/mcp.yaml): reachable only from Traefik on 8080; out to DNS and the
+# api pods only. It holds no credentials of its own — every call carries the caller's API key.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: scrapeflow-mcp
+  namespace: scrapeflow
+spec:
+  podSelector:
+    matchLabels:
+      app: scrapeflow-mcp
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: scrapeflow-api
+      ports:
+        - protocol: TCP
+          port: 8000

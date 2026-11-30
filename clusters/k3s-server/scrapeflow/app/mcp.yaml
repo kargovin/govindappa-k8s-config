@@ -1,0 +1,65 @@
+# The hosted MCP server (ScrapeFlow mcp/, python server.py --http): LLM clients reach it at
+# https://scrapeflow.govindappa.com/mcp with their own ScrapeFlow API key (X-API-Key or
+# Authorization: Bearer) and it calls the API in-cluster with that key. Stateless: no DB, no
+# secrets of its own. The /mcp path is on the api's Ingress (app/api.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scrapeflow-mcp
+  namespace: scrapeflow
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: scrapeflow-mcp
+  template:
+    metadata:
+      labels:
+        app: scrapeflow-mcp
+    spec:
+      containers:
+        - name: mcp
+          image: k4rth/scrapeflow-mcp:main-1796063827-87cb3188775fcbcd7e3fb0dfafbcff970fa22f32 # {"$imagepolicy": "flux-system:scrapeflow-mcp-policy"}
+          command: ['python', 'server.py', '--http']
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          env:
+            - name: SCRAPEFLOW_API_URL
+              value: 'http://scrapeflow-api'
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scrapeflow-mcp
+  namespace: scrapeflow
+spec:
+  type: ClusterIP
+  selector:
+    app: scrapeflow-mcp
+  ports:
+    - port: 80
+      targetPort: 8080

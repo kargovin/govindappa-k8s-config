@@ -17,6 +17,8 @@ resources:
   - app/workflow-worker.yaml
   - app/delivery-worker.yaml
   - app/delivery-worker-networkpolicy.yaml
+  - app/mcp.yaml
+  - app/mcp-networkpolicy.yaml
   - app/scrape-workers-networkpolicy.yaml
   - app/workflow-worker-networkpolicy.yaml
   - app/egress-networkpolicy.yaml
