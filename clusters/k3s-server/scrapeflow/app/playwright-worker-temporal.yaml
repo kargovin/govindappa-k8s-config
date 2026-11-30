@@ -28,7 +28,7 @@ spec:
           command: ['sh', '-c', 'until nc -z scrapeflow-minio 9000; do echo waiting for minio; sleep 2; done']
       containers:
         - name: playwright-worker
-          image: k4rth/scrapeflow-playwright-worker:main-1796031469-c134d7960343e2ca061cf12369a9439bd9e078fd # {"$imagepolicy": "flux-system:scrapeflow-playwright-worker-policy"}
+          image: k4rth/scrapeflow-playwright-worker:main-1796058408-3ae4a1ef0482589fced1592a24e0756654efe20b # {"$imagepolicy": "flux-system:scrapeflow-playwright-worker-policy"}
           # Headed Chrome under Xvfb, PLAYWRIGHT_MAX_WORKERS contexts (ADR-008).
           resources:
             requests:
