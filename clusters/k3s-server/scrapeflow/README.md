@@ -753,6 +753,30 @@ URL=$(kubectl -n scrapeflow get secret flux-alert-ok -o jsonpath='{.data.address
 curl -fsS -X POST -d 'test from the runbook' "$URL/fail"; sleep 90; curl -fsS -X POST "$URL"
 ```
 
+### k3s certificates (yearly)
+
+k3s issues its leaf certificates (kubelet, controller-manager, scheduler, supervisor, etcd, admin) for **365 days**
+and renews them only when k3s starts within 90 days of expiry. Without a restart in that window they all expire
+together: on 2026-12-10 at 08:36 UTC they did, and `scrapeflow-flux` flapped down/up (some reconciles failed,
+e.g. a cert-manager webhook call `401 Unauthorized` proxying to the kubelet) while `kubectl` refused the
+local kubeconfig. **Current expiry: 2027-12-10 09:52 UTC** — restart k3s (or upgrade it) between September and
+early December 2027. The CA certificates run to 2035.
+
+On the node:
+
+```bash
+sudo k3s certificate check --output table   # leaf certs and their expiry
+sudo systemctl restart k3s                  # renews expired/near-expiry certs; pods keep running
+```
+
+Then refresh the local kubeconfig (its admin certificate is renewed too):
+
+```bash
+ssh -p 1994 ubuntu@139.99.121.44 'sudo cat /etc/rancher/k3s/k3s.yaml' \
+  | sed 's/127.0.0.1/139.99.121.44/' > ~/.kube/config && chmod 600 ~/.kube/config
+flux get all -A --status-selector ready=false   # expect nothing
+```
+
 ---
 
 ## 3. GitHub Actions secrets (ScrapeFlow repo)
