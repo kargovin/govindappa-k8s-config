@@ -720,6 +720,8 @@ Two checks on healthchecks.io, both emailing the account's address (its default 
   "Reconciliation finished" / "Helm … succeeded" POST to the plain URL. Down on the first failure, up on the next
   success. A failed `Terraform` apply shows as the `scrapeflow-tofu` Kustomization failing (`wait: true`).
   ⚠️ While one thing stays broken, an unrelated success flips it up and the next retry down again — two emails.
+  An image scan that Docker Hub answers with a 5xx is excluded (`exclusionList`): it happens a few times a day and
+  the next scan, a minute later, succeeds. Any other scan failure (401, 404, 429, DNS) still alerts.
 
 The module writes three Secrets in `scrapeflow` itself (the runner's role allows Secrets in its own namespace):
 `scrapeflow-backup-healthcheck` (`ping-url`), `flux-alert-fail` and `flux-alert-ok` (`address`, what a Flux

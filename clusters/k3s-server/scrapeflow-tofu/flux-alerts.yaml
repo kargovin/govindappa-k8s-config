@@ -30,6 +30,9 @@ spec:
   providerRef:
     name: healthchecks-fail
   eventSeverity: error
+  # Docker Hub answers a tag scan with a passing 5xx now and then; the next scan (1 min) succeeds.
+  exclusionList:
+    - "^scan failed: .*unexpected status code 5[0-9][0-9]"
   eventSources:
     - kind: Kustomization
       name: "*"
